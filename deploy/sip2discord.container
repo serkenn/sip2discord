@@ -1,0 +1,18 @@
+[Unit]
+Description=Discord voice channels for Asterisk extensions
+Wants=network-online.target
+After=network-online.target asterisk.service
+
+[Container]
+ContainerName=sip2discord
+Image=localhost/sip2discord:latest
+Network=host
+Volume=/var/lib/sip2discord:/var/lib/sip2discord:z
+EnvironmentFile=/etc/sip2discord.env
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
