@@ -116,6 +116,8 @@ class VcSession extends EventEmitter {
     this.encoder = new OpusScript(DISCORD_RATE, 2, OpusScript.Application.VOIP);
     this.packetizer = new RtpPacketizer({ payloadType: SLIN16_PAYLOAD_TYPE });
     this.rtpTarget = null;
+    // 音声がどこで途切れているかを調べるための数。一定時間ごとにログに出す。
+    this.stats = newStats();
   }
 
   get channel() {
@@ -171,7 +173,11 @@ class VcSession extends EventEmitter {
       adapterCreator: guild.voiceAdapterCreator,
       selfDeaf: false,
       selfMute: false,
+      debug: this.config.debug,
     });
+    if (this.config.debug) {
+      this.connection.on('debug', (message) => this.log.info(`${this.tag}: voice debug: ${message}`));
+    }
     this.connection.on(VoiceConnectionStatus.Disconnected, async () => {
       // 別のチャンネルへ移されたときなどは自動でつなぎ直る。戻らなければ終わりにする。
       try {
@@ -188,9 +194,13 @@ class VcSession extends EventEmitter {
     await entersState(this.connection, VoiceConnectionStatus.Ready, 20000);
 
     const receiver = this.connection.receiver;
-    receiver.speaking.on('start', (userId) => this.subscribe(userId));
+    receiver.speaking.on('start', (userId) => {
+      this.stats.speakingStarts++;
+      this.subscribe(userId);
+    });
 
     this.startClock();
+    this.statsTimer = setInterval(() => this.logStats(), 10000);
     this.log.info(`${this.tag}: open (rtp ${this.config.rtpHost}:${port})`);
   }
 
@@ -246,6 +256,7 @@ class VcSession extends EventEmitter {
     // 返送先と番号は、実際に届いたパケットに合わせる。
     this.rtpTarget = { address: rinfo.address, port: rinfo.port };
     this.packetizer.payloadType = packet.payloadType;
+    this.stats.rtpIn++;
     this.uplink.push(fromBigEndian(packet.payload));
   }
 
@@ -260,11 +271,16 @@ class VcSession extends EventEmitter {
       queue: new SampleQueue({ frame: DISCORD_FRAME, startFrames: 3, maxFrames: 10 }),
     };
     this.users.set(userId, user);
+    this.stats.subscriptions++;
+    if (this.config.debug) this.log.info(`${this.tag}: listening to user ${userId}`);
     stream.on('data', (packet) => {
+      this.stats.opusIn++;
       try {
         user.queue.push(stereoLeToMono(user.decoder.decode(packet)));
-      } catch {
+      } catch (error) {
         // 壊れたパケットは捨てる
+        this.stats.decodeErrors++;
+        this.stats.lastError = `opus decode: ${error.message}`;
       }
     });
     const done = () => {
@@ -274,7 +290,10 @@ class VcSession extends EventEmitter {
     };
     stream.once('end', done);
     stream.once('close', done);
-    stream.on('error', () => {});
+    stream.on('error', (error) => {
+      this.stats.streamErrors++;
+      this.stats.lastError = `receive stream: ${error.message}`;
+    });
   }
 
   startClock() {
@@ -312,6 +331,7 @@ class VcSession extends EventEmitter {
       const pcm = this.downsampler.process(mix(frames, DISCORD_FRAME));
       const packet = this.packetizer.packet(toBigEndian(pcm), PHONE_FRAME);
       this.udp.send(packet, this.rtpTarget.port, this.rtpTarget.address);
+      this.stats.rtpOut++;
       this.downActive = true;
     } else {
       this.packetizer.skip(PHONE_FRAME);
@@ -326,11 +346,25 @@ class VcSession extends EventEmitter {
       const opus = this.encoder.encode(monoToStereoLe(voice), DISCORD_FRAME);
       this.connection.setSpeaking(true);
       this.connection.playOpusPacket(opus);
+      this.stats.opusOut++;
       this.trailingSilence = 5;
     } else if (this.trailingSilence > 0) {
       this.connection.playOpusPacket(OPUS_SILENCE);
       if (--this.trailingSilence === 0) this.connection.setSpeaking(false);
     }
+  }
+
+  logStats() {
+    const s = this.stats;
+    const target = this.rtpTarget ? `${this.rtpTarget.address}:${this.rtpTarget.port}` : 'unknown';
+    this.log.info(
+      `${this.tag}: stats 10s: phone->discord rtp in ${s.rtpIn}, opus out ${s.opusOut}` +
+        ` | discord->phone speaking ${s.speakingStarts}, subscribed ${s.subscriptions},` +
+        ` opus in ${s.opusIn}, decode errors ${s.decodeErrors}, stream errors ${s.streamErrors},` +
+        ` rtp out ${s.rtpOut} to ${target} pt ${this.packetizer.payloadType}` +
+        (s.lastError ? ` | last error: ${s.lastError}` : ''),
+    );
+    this.stats = newStats();
   }
 
   // --- 後片付け -----------------------------------------------------
@@ -342,6 +376,7 @@ class VcSession extends EventEmitter {
 
   async shutdown(discordLost) {
     clearTimeout(this.timer);
+    clearInterval(this.statsTimer);
     this.log.info(`${this.tag}: closing${discordLost ? ' (Discord connection lost)' : ''}`);
     const callers = [...this.callers];
     this.callers.clear();
@@ -376,4 +411,18 @@ class VcSession extends EventEmitter {
     this.encoder.delete();
     this.emit('closed');
   }
+}
+
+function newStats() {
+  return {
+    rtpIn: 0,
+    opusOut: 0,
+    speakingStarts: 0,
+    subscriptions: 0,
+    opusIn: 0,
+    decodeErrors: 0,
+    streamErrors: 0,
+    rtpOut: 0,
+    lastError: null,
+  };
 }

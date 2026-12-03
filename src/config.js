@@ -56,5 +56,7 @@ export function loadConfig(env = process.env) {
     },
     announce: get('SIP2DISCORD_ANNOUNCE') !== '0',
     menuTimeoutMs: number(env, 'SIP2DISCORD_MENU_TIMEOUT') * 1000,
+    // Discord の音声接続 (DAVE を含む) の詳しいログを出す。
+    debug: env.SIP2DISCORD_DEBUG === '1',
   };
 }

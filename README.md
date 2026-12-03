@@ -61,6 +61,7 @@ Discord のボットは 1 つのサーバーで 1 つの VC にしか入れな�
 | `SIP2DISCORD_VOICEVOX_URL` | `https://voicevox-api.swiftlybot.com` | VOICEVOX API |
 | `SIP2DISCORD_SPEAKER` | `3` | 話者 ID |
 | `SIP2DISCORD_SPEED` | `1.0` | 話す速さ |
+| `SIP2DISCORD_DEBUG` | なし | `1` にすると、Discord の音声接続 (暗号化の DAVE を含む) の詳しいログを出す |
 
 案内の音声は文章ごとにファイルにして使い回す。起動時と 10 分おきに、決まった案内とサーバー・VC の名前を先回りして作っておく。VC の名前の絵文字や飾り記号 (`🔊｜` など) は読み上げない。
 
@@ -110,7 +111,7 @@ mkdir -p /var/lib/sip2discord
 GIT_SSH_COMMAND="ssh -i /root/.ssh/sip2discord -o IdentitiesOnly=yes" \
   git clone git@github.com:serkenn/sip2discord.git /opt/sip2discord
 git -C /opt/sip2discord config core.sshCommand "ssh -i /root/.ssh/sip2discord -o IdentitiesOnly=yes"
-podman build -t localhost/sip2discord /opt/sip2discord
+podman build --network host -t localhost/sip2discord /opt/sip2discord
 ```
 
 ### 4. 設定
@@ -147,7 +148,7 @@ sip2discord が止まっているときに 500 をダイヤルすると、話中
 
 ```sh
 git -C /opt/sip2discord pull
-podman build -t localhost/sip2discord /opt/sip2discord
+podman build --network host -t localhost/sip2discord /opt/sip2discord
 systemctl restart sip2discord
 ```
 
@@ -158,6 +159,7 @@ systemctl restart sip2discord
 | 500 で話中音 | sip2discord が動いているか。`ari show apps` に `sip2discord` があるか |
 | ログに `ari: ... 401` | `SIP2DISCORD_ARI_PASSWORD` と `ari.conf` のパスワード |
 | 案内が流れず無音のまま | ログの `tts: failed`。Asterisk の Quadlet に `/var/lib/sip2discord` の `Volume=` があるか |
+| 片方向しか聞こえない | 通話中は 10 秒ごとに `stats 10s:` が出る。どの数が 0 かで、途切れている区間がわかる |
 | 「接続できませんでした」 | ログの `could not join`。ボットにその VC の Connect / Speak 権限があるか |
 | Discord の声が聞こえない / 電話の声が届かない | RTP は `127.0.0.1` の中だけで流れる。`pjsip`/`rtp` のログより、sip2discord のログを先に見る |
 
