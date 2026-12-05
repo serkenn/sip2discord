@@ -18,7 +18,7 @@
 flowchart LR
     PH["内線電話機"] -->|"500 をダイヤル"| AST["Asterisk"]
     AST <-->|"ARI (127.0.0.1:8088)<br/>案内・ボタン・ブリッジ操作"| SVC["sip2discord"]
-    AST <-->|"RTP slin16<br/>(ExternalMedia)"| SVC
+    AST <-->|"RTP slin<br/>(ExternalMedia)"| SVC
     SVC <-->|"音声 (Opus, DAVE)"| DC(["Discord"])
     SVC -->|"音声合成"| VV(["VOICEVOX API"])
     SVC -->|"WAV を書き出す"| DIR[("/var/lib/sip2discord")]
@@ -27,8 +27,8 @@ flowchart LR
 
 1. ダイヤルプランが通話を ARI の Stasis アプリ `sip2discord` に渡す。
 2. sip2discord が案内を VOICEVOX API で合成し、Asterisk に再生させる。押されたボタン (DTMF) でサーバーと VC を選ぶ。
-3. 選んだ VC ごとに Asterisk のミキシングブリッジを 1 つ作り、ExternalMedia チャネル (16 kHz の RTP) を入れる。電話もこのブリッジに入る。
-4. sip2discord はブリッジの音声を 48 kHz の Opus にして Discord へ送り、Discord で話している人の声を混ぜて 16 kHz に落としてブリッジへ返す。
+3. 選んだ VC ごとに Asterisk のミキシングブリッジを 1 つ作り、ExternalMedia チャネル (8 kHz の RTP) を入れる。電話もこのブリッジに入る。
+4. sip2discord はブリッジの音声を 48 kHz の Opus にして Discord へ送り、Discord で話している人の声を混ぜて 8 kHz に落としてブリッジへ返す。
 
 Discord のボットは 1 つのサーバーで 1 つの VC にしか入れない。同じサーバーの別の VC につながっているあいだに別の VC を選ぶと、「いま、〇〇につないでいます」と案内して選び直しになる。
 

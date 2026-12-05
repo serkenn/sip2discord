@@ -1,7 +1,7 @@
 // Discord のボイスチャンネル 1 つぶんの中継。
 //
 //   電話機 ─┐
-//   電話機 ─┼─ Asterisk のミキシングブリッジ ─ ExternalMedia (RTP slin16) ─ このプロセス ─ Discord
+//   電話機 ─┼─ Asterisk のミキシングブリッジ ─ ExternalMedia (RTP slin) ─ このプロセス ─ Discord
 //
 // 同じチャンネルを選んだ電話はすべて同じブリッジに入るので、何台でも一緒に話せる。
 // Discord のボットは 1 サーバーにつき 1 チャンネルにしか入れないため、中継もサーバーごとに 1 つ。
@@ -36,8 +36,9 @@ import {
 import { PROMPTS } from './prompts.js';
 import { RtpPacketizer, parseRtp } from './rtp.js';
 
-// Asterisk が slin16 に割り当てている RTP ペイロード番号。受信したパケットの値があればそちらに合わせる。
-const SLIN16_PAYLOAD_TYPE = 118;
+// Asterisk が slin (8 kHz) に割り当てている静的な RTP ペイロード番号。受信したパケットの値があればそちらに合わせる。
+// slin16 などの動的な番号は、Asterisk の ExternalMedia が受け取らずに捨てる (audio.js を参照)。
+const SLIN_PAYLOAD_TYPE = 10;
 const OPUS_SILENCE = Buffer.from([0xf8, 0xff, 0xfe]);
 
 export class BusyError extends Error {
@@ -114,7 +115,7 @@ class VcSession extends EventEmitter {
     this.gate = new VoiceGate();
     this.trailingSilence = 0;
     this.encoder = new OpusScript(DISCORD_RATE, 2, OpusScript.Application.VOIP);
-    this.packetizer = new RtpPacketizer({ payloadType: SLIN16_PAYLOAD_TYPE });
+    this.packetizer = new RtpPacketizer({ payloadType: SLIN_PAYLOAD_TYPE });
     this.rtpTarget = null;
     // 音声がどこで途切れているかを調べるための数。一定時間ごとにログに出す。
     this.stats = newStats();
@@ -150,7 +151,7 @@ class VcSession extends EventEmitter {
     const media = await this.ari.request('POST', '/channels/externalMedia', {
       app: this.config.ari.app,
       external_host: `${this.config.rtpHost}:${port}`,
-      format: 'slin16',
+      format: 'slin',
       encapsulation: 'rtp',
       transport: 'udp',
       direction: 'both',

@@ -14,21 +14,21 @@ function sine(freq, rate, n, amp = 10000, phase0 = 0) {
 test('upsampling keeps a 1 kHz tone at the same level', () => {
   const up = new Upsampler();
   let out;
-  for (let f = 0; f < 5; f++) out = up.process(sine(1000, 16000, 320, 10000, f * 320));
+  for (let f = 0; f < 5; f++) out = up.process(sine(1000, 8000, 160, 10000, f * 160));
   assert.equal(out.length, 960);
   assert.ok(Math.abs(rms(out) - 10000 / Math.SQRT2) < 300, `rms ${rms(out)}`);
 });
 
-test('downsampling keeps 1 kHz and removes 12 kHz', () => {
+test('downsampling keeps 1 kHz and removes 6 kHz', () => {
   const down = new Downsampler();
   let low;
   for (let f = 0; f < 5; f++) low = down.process(sine(1000, 48000, 960, 10000, f * 960));
-  assert.equal(low.length, 320);
+  assert.equal(low.length, 160);
   assert.ok(Math.abs(rms(low) - 10000 / Math.SQRT2) < 300, `rms ${rms(low)}`);
   const down2 = new Downsampler();
   let high;
-  for (let f = 0; f < 5; f++) high = down2.process(sine(12000, 48000, 960, 10000, f * 960));
-  assert.ok(rms(high) < 300, `12 kHz leaked: rms ${rms(high)}`);
+  for (let f = 0; f < 5; f++) high = down2.process(sine(6000, 48000, 960, 10000, f * 960));
+  assert.ok(rms(high) < 300, `6 kHz leaked: rms ${rms(high)}`);
 });
 
 test('byte order and channel conversions', () => {

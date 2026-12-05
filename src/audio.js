@@ -1,11 +1,15 @@
-// 音声データの変換。電話側は 16 kHz モノラル (slin16)、Discord 側は 48 kHz ステレオ。
+// 音声データの変換。電話側は 8 kHz モノラル (slin)、Discord 側は 48 kHz ステレオ。
+//
+// 電話側を 16 kHz (slin16) にしないのは、Asterisk の ExternalMedia が動的ペイロード番号
+// (slin16 は 118) で届いた RTP を捨ててしまい、Discord → 電話の音声が出なくなるため。
+// slin は静的な番号 (10) なので受け取ってもらえる。電話機は ulaw (8 kHz) なので音質は変わらない。
 
-export const PHONE_RATE = 16000;
+export const PHONE_RATE = 8000;
 export const DISCORD_RATE = 48000;
 export const FRAME_MS = 20;
-export const PHONE_FRAME = (PHONE_RATE * FRAME_MS) / 1000; // 320 サンプル
+export const PHONE_FRAME = (PHONE_RATE * FRAME_MS) / 1000; // 160 サンプル
 export const DISCORD_FRAME = (DISCORD_RATE * FRAME_MS) / 1000; // 960 サンプル
-const RATIO = DISCORD_RATE / PHONE_RATE; // 3
+const RATIO = DISCORD_RATE / PHONE_RATE; // 6
 
 /** 窓関数法のローパスフィルタ係数。cutoff は標本化周波数に対する比。 */
 export function lowpass(taps, cutoff) {
@@ -23,14 +27,14 @@ export function lowpass(taps, cutoff) {
   return h;
 }
 
-// 48 kHz で 7 kHz より上を落とす (16 kHz の上限 8 kHz に余裕を持たせる)。
-const FILTER = lowpass(48, 7000 / DISCORD_RATE);
+// 48 kHz で 3.6 kHz より上を落とす (8 kHz の上限 4 kHz に余裕を持たせる)。
+const FILTER = lowpass(96, 3600 / DISCORD_RATE);
 
 function clamp16(v) {
   return v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v);
 }
 
-/** 48 kHz → 16 kHz。フレームをまたいでフィルタの状態を持つ。 */
+/** 48 kHz → 8 kHz。フレームをまたいでフィルタの状態を持つ。 */
 export class Downsampler {
   constructor() {
     this.history = new Float64Array(FILTER.length - 1);
@@ -60,7 +64,7 @@ export class Downsampler {
   }
 }
 
-/** 16 kHz → 48 kHz。0 を挟んでからローパスを掛ける (ポリフェーズ)。 */
+/** 8 kHz → 48 kHz。0 を挟んでからローパスを掛ける (ポリフェーズ)。 */
 export class Upsampler {
   constructor() {
     this.history = new Float64Array(Math.ceil(FILTER.length / RATIO));
